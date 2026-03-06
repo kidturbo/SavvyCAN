@@ -80,9 +80,10 @@ DBCLoadSaveWindow::DBCLoadSaveWindow(const QVector<CANFrame> *frames, QWidget *p
 QComboBox * DBCLoadSaveWindow::addMatchingCriteriaCombobox(int row)
 {
     QComboBox *item = new QComboBox();
-    item->addItem("Exact");
-    item->addItem("J1939");
-    item->addItem("GMLAN");
+    item->addItem("Exact");   /* 0 = EXACT */
+    item->addItem("J1939");   /* 1 = J1939 */
+    item->addItem("GMLAN");   /* 2 = GMLAN */
+    item->addItem("Holley");  /* 3 = HOLLEY - mask 0xFFFFF800 strips src serial */
     ui->tableFiles->setCellWidget(row, 2, item);
     connect(item, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
         [this](int box_idx) { matchingCriteriaChanged(box_idx); } );

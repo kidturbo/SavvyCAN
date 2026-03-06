@@ -138,6 +138,12 @@ DBC_MESSAGE* DBCMessageHandler::findMsgByID(uint32_t id)
             if ( (arbId != 0) && (messages[i].ID & 0x3FFE000) == arbId )
                 bestMatch = &messages[i];
         }
+        else if (matchingCriteria == HOLLEY)
+        {
+            // Mask out src serial (bits 10:0), match on channel/command bits 28:11
+            if ((messages[i].ID & 0xFFFFF800) == (id & 0xFFFFF800))
+                bestMatch = &messages[i];
+        }
     }
     return bestMatch;
 }

@@ -9,7 +9,8 @@
     {
         EXACT,
         J1939,
-        GMLAN
+        GMLAN,
+        HOLLEY  /* mask src serial (bits 10:0) via 0xFFFFF800 */
     } MatchingCriteria_t;
 
 /*
