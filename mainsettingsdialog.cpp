@@ -47,6 +47,11 @@ MainSettingsDialog::MainSettingsDialog(QWidget *parent) :
 
     ui->cbLoadConnections->setChecked(settings.value("Main/SaveRestoreConnections", false).toBool());
 
+    ui->comboTheme->addItem(tr("System"));
+    ui->comboTheme->addItem(tr("Dark"));
+    ui->comboTheme->addItem(tr("Grey"));
+    ui->comboTheme->setCurrentIndex(settings.value("Main/Theme", 0).toInt());
+
     ui->spinFontSize->setValue(settings.value("Main/FontSize", ui->cbDisplayHex->font().pointSize()).toUInt());
     ui->cbFontFixedWidth->setChecked(settings.value("Main/FontFixedWidth", false).toBool());
 
@@ -131,6 +136,7 @@ MainSettingsDialog::MainSettingsDialog(QWidget *parent) :
     connect(ui->lineRemoteUser, SIGNAL(editingFinished()), this, SLOT(updateSettings()));
     connect(ui->lineRemotePassword, SIGNAL(editingFinished()), this, SLOT(updateSettings()));
     connect(ui->cbLoadConnections, SIGNAL(toggled(bool)), this, SLOT(updateSettings()));
+    connect(ui->comboTheme, SIGNAL(currentIndexChanged(int)), this, SLOT(updateSettings()));
     connect(ui->cbFilterLabeling, SIGNAL(toggled(bool)), this, SLOT(updateSettings()));
     connect(ui->cbHexGraphFlow, SIGNAL(toggled(bool)), this, SLOT(updateSettings()));
     connect(ui->cbHexGraphInfo, SIGNAL(toggled(bool)), this, SLOT(updateSettings()));
@@ -208,6 +214,7 @@ void MainSettingsDialog::updateSettings()
     settings.setValue("Main/MaximumFrames", ui->spinMaximumFrames->value());
     settings.setValue("Main/BytesPerLine", ui->spinBytesPerLine->value());
     settings.setValue("Main/FontFixedWidth", ui->cbFontFixedWidth->isChecked());
+    settings.setValue("Main/Theme", ui->comboTheme->currentIndex());
 
     settings.sync();
     emit updatedSettings();

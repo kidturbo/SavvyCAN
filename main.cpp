@@ -1,5 +1,8 @@
 #include "mainwindow.h"
 #include <QApplication>
+#include <QPalette>
+#include <QStyleFactory>
+#include <QSettings>
 
 class SavvyCANApplication : public QApplication
 {
@@ -40,6 +43,50 @@ int main(int argc, char *argv[])
     a.setApplicationName("SavvyCAN");
     a.setOrganizationDomain("evtv.me");
     QSettings::setDefaultFormat(QSettings::IniFormat);
+
+    int theme = QSettings().value("Main/Theme", 0).toInt();
+    if (theme == 1 || theme == 2) // Dark or Grey
+    {
+        a.setStyle(QStyleFactory::create("Fusion"));
+        QPalette darkPalette;
+        if (theme == 1) // Dark
+        {
+            darkPalette.setColor(QPalette::Window, QColor(45, 45, 45));
+            darkPalette.setColor(QPalette::WindowText, QColor(224, 224, 224));
+            darkPalette.setColor(QPalette::Base, QColor(30, 30, 30));
+            darkPalette.setColor(QPalette::AlternateBase, QColor(42, 42, 42));
+            darkPalette.setColor(QPalette::ToolTipBase, QColor(61, 61, 61));
+            darkPalette.setColor(QPalette::ToolTipText, QColor(224, 224, 224));
+            darkPalette.setColor(QPalette::Text, QColor(224, 224, 224));
+            darkPalette.setColor(QPalette::Button, QColor(61, 61, 61));
+            darkPalette.setColor(QPalette::ButtonText, QColor(224, 224, 224));
+            darkPalette.setColor(QPalette::BrightText, Qt::red);
+            darkPalette.setColor(QPalette::Link, QColor(42, 130, 218));
+            darkPalette.setColor(QPalette::Highlight, QColor(58, 110, 165));
+            darkPalette.setColor(QPalette::HighlightedText, Qt::white);
+            darkPalette.setColor(QPalette::Disabled, QPalette::Text, QColor(128, 128, 128));
+            darkPalette.setColor(QPalette::Disabled, QPalette::ButtonText, QColor(128, 128, 128));
+        }
+        else // Grey
+        {
+            darkPalette.setColor(QPalette::Window, QColor(74, 74, 74));
+            darkPalette.setColor(QPalette::WindowText, QColor(240, 240, 240));
+            darkPalette.setColor(QPalette::Base, QColor(58, 58, 58));
+            darkPalette.setColor(QPalette::AlternateBase, QColor(66, 66, 66));
+            darkPalette.setColor(QPalette::ToolTipBase, QColor(85, 85, 85));
+            darkPalette.setColor(QPalette::ToolTipText, QColor(240, 240, 240));
+            darkPalette.setColor(QPalette::Text, QColor(240, 240, 240));
+            darkPalette.setColor(QPalette::Button, QColor(85, 85, 85));
+            darkPalette.setColor(QPalette::ButtonText, QColor(240, 240, 240));
+            darkPalette.setColor(QPalette::BrightText, Qt::red);
+            darkPalette.setColor(QPalette::Link, QColor(42, 130, 218));
+            darkPalette.setColor(QPalette::Highlight, QColor(58, 110, 165));
+            darkPalette.setColor(QPalette::HighlightedText, Qt::white);
+            darkPalette.setColor(QPalette::Disabled, QPalette::Text, QColor(128, 128, 128));
+            darkPalette.setColor(QPalette::Disabled, QPalette::ButtonText, QColor(128, 128, 128));
+        }
+        a.setPalette(darkPalette);
+    }
 
     a.mainWindow = new MainWindow();
 
