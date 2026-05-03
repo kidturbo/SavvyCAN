@@ -1,14 +1,77 @@
 #include "mainwindow.h"
 #include <QApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QMutex>
 #include <QPalette>
+#include <QStandardPaths>
 #include <QStyleFactory>
 #include <QSettings>
+#include <QTextStream>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
+static QFile g_crashLogFile;
+static QMutex g_crashLogMutex;
+
+static QString crashLogPath()
+{
+    // Put it next to where the user can easily find it: their home directory.
+    return QDir(QDir::homePath()).filePath("SavvyCAN_crash.log");
+}
+
+static void crashLogWrite(const QString &line)
+{
+    QMutexLocker locker(&g_crashLogMutex);
+    if (!g_crashLogFile.isOpen()) return;
+    g_crashLogFile.write(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss.zzz ").toUtf8());
+    g_crashLogFile.write(line.toUtf8());
+    g_crashLogFile.write("\n");
+    g_crashLogFile.flush();
+}
+
+static void savvyMessageHandler(QtMsgType type, const QMessageLogContext &ctx, const QString &msg)
+{
+    const char *typeStr = "DBG";
+    switch (type) {
+        case QtDebugMsg:    typeStr = "DBG"; break;
+        case QtInfoMsg:     typeStr = "INF"; break;
+        case QtWarningMsg:  typeStr = "WRN"; break;
+        case QtCriticalMsg: typeStr = "CRT"; break;
+        case QtFatalMsg:    typeStr = "FTL"; break;
+    }
+    QString out = QString("[%1] %2").arg(typeStr).arg(msg);
+    if (ctx.file && *ctx.file) out += QString(" (%1:%2)").arg(ctx.file).arg(ctx.line);
+    crashLogWrite(out);
+    fprintf(stderr, "%s\n", out.toUtf8().constData());
+}
+
+#ifdef Q_OS_WIN
+static LONG WINAPI savvyUnhandledExceptionFilter(EXCEPTION_POINTERS *ep)
+{
+    QString line = QString("UNHANDLED EXCEPTION code=0x%1 addr=0x%2")
+        .arg(QString::number(ep->ExceptionRecord->ExceptionCode, 16))
+        .arg(QString::number(reinterpret_cast<quintptr>(ep->ExceptionRecord->ExceptionAddress), 16));
+    crashLogWrite("================================================================");
+    crashLogWrite(line);
+    void *frames[32];
+    USHORT n = CaptureStackBackTrace(0, 32, frames, nullptr);
+    for (USHORT i = 0; i < n; i++)
+        crashLogWrite(QString("  frame %1 = 0x%2").arg(i).arg(QString::number(reinterpret_cast<quintptr>(frames[i]), 16)));
+    crashLogWrite("================================================================");
+    if (g_crashLogFile.isOpen()) g_crashLogFile.flush();
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+#endif
 
 class SavvyCANApplication : public QApplication
 {
 public:
     MainWindow *mainWindow;
-    
+
     SavvyCANApplication(int &argc, char **argv) : QApplication(argc, argv)
     {
     }
@@ -27,6 +90,14 @@ public:
 
 int main(int argc, char *argv[])
 {
+    // Open crash log as early as possible so Qt's message handler captures setup messages too.
+    g_crashLogFile.setFileName(crashLogPath());
+    g_crashLogFile.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
+    qInstallMessageHandler(savvyMessageHandler);
+    crashLogWrite("================ SavvyCAN starting ================");
+#ifdef Q_OS_WIN
+    SetUnhandledExceptionFilter(savvyUnhandledExceptionFilter);
+#endif
 #ifdef QT_DEBUG
     //uncomment for verbose debug data in application output
     //qputenv("QT_FATAL_WARNINGS", "1");

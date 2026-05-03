@@ -98,6 +98,7 @@ public:
     static bool saveCARBUSAnalzyer(QString filename, const QVector<CANFrame>* frames);
 
     static bool openContinuousNative();
+    static bool openContinuousNativeWithName(const QString &filename);
     static bool closeContinuousNative();
     static bool writeContinuousNative(const QVector<CANFrame>*, int);
     static bool flushContinuousNative();

@@ -2,7 +2,10 @@
 #include "ui_mainwindow.h"
 #include "can_structs.h"
 #include <QDateTime>
+#include <QDir>
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QMutexLocker>
 #include <QtSerialPort/QSerialPortInfo>
 #include "connections/canconmanager.h"
 #include "connections/connectionwindow.h"
@@ -157,6 +160,7 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(ui->listBusFilters, &QListWidget::itemChanged, this, &MainWindow::busFilterListItemChanged);
 
     connect(ui->btnCaptureToggle, &QAbstractButton::clicked, this, &MainWindow::toggleCapture);
+    connect(ui->btnContLog, &QAbstractButton::clicked, this, &MainWindow::handleContinuousLoggingButton);
     connect(ui->btnClearFrames, &QAbstractButton::clicked, this, &MainWindow::clearFrames);
     connect(ui->btnNormalize, &QAbstractButton::clicked, this, &MainWindow::normalizeTiming);
     connect(ui->btnFilterAll, &QAbstractButton::clicked, this, &MainWindow::filterSetAll);
@@ -465,7 +469,6 @@ void MainWindow::writeSettings()
 void MainWindow::onSenderCellChanged(int row, int col)
 {
     if (inhibitSenderChanged) return;
-    qDebug() << "onCellChanged";
     if (row == ui->tableSimpleSender->rowCount() - 1)
     {
         createSenderRow();
@@ -476,7 +479,6 @@ void MainWindow::onSenderCellChanged(int row, int col)
 
 void MainWindow::processSenderCellChange(int line, int col)
 {
-    qDebug() << "processSenderCellChange";
     FrameSendData *tempData;
     QStringList tokens;
     int tempVal;
@@ -488,7 +490,6 @@ void MainWindow::processSenderCellChange(int line, int col)
 
     if (!tempData)
     {
-        qDebug() << "Need to set up a new entry in senders";
         FrameSendData dat;
         dat.enabled = false;
         dat.count = 0;
@@ -498,11 +499,13 @@ void MainWindow::processSenderCellChange(int line, int col)
         tempData = frameSender->getSendRecordRef(line);
     }
 
-    if (!tempData)
-    {
-        qDebug() << "No data to modify in processSenderCellChange. This is a bug!";
-        return;
-    }
+    if (!tempData) return;
+
+    // Lock against the FrameSenderObject worker thread for the duration of this mutation.
+    // Without this, e.g. clearing/appending triggers below races with the timer thread
+    // iterating sendingData[i].triggers and dereferencing freed memory — a reproducible
+    // crash when the user types into the Interval column.
+    QMutexLocker locker(frameSender->getMutex());
 
     switch (col)
     {
@@ -549,7 +552,10 @@ void MainWindow::processSenderCellChange(int line, int col)
         }
         break;
     case SIMP_COL::SC_COL_DATA: //Data bytes
-        for (int i = 0; i < 8; i++) tempData->payload().data()[i] = 0;
+        // NB: do NOT do `for (i=0..7) tempData->payload().data()[i] = 0;`. payload() returns
+        // a QByteArray by value (a temporary). data() on a 0-length temporary points at a
+        // shared empty-string sentinel; writing 8 bytes through it is an access violation
+        // (0xc0000005). setPayload(arr) below replaces the whole buffer anyway.
 
 #if QT_VERSION >= QT_VERSION_CHECK( 5, 14, 0 )
         tokens = ui->tableSimpleSender->item(line, SIMP_COL::SC_COL_DATA)->text().split(" ", Qt::SkipEmptyParts);
@@ -565,12 +571,14 @@ void MainWindow::processSenderCellChange(int line, int col)
         tempData->setPayload(arr);
         break;
     case SIMP_COL::SC_COL_INTERVAL: //interval in ms
-
-        QString trigger = ui->tableSimpleSender->item(line, SIMP_COL::SC_COL_INTERVAL)->text().toUpper();
+    {
+        QTableWidgetItem *intervalItem = ui->tableSimpleSender->item(line, SIMP_COL::SC_COL_INTERVAL);
+        if (!intervalItem) break;
+        QString trigger = intervalItem->text().toUpper();
 
         Trigger thisTrigger;
-        thisTrigger.bus = -1; //-1 means we don't care which
-        thisTrigger.ID = -1; //the rest of these being -1 means nothing has changed it
+        thisTrigger.bus = -1;
+        thisTrigger.ID = -1;
         thisTrigger.maxCount = -1;
         thisTrigger.milliseconds = -1;
         thisTrigger.currCount = 0;
@@ -590,8 +598,8 @@ void MainWindow::processSenderCellChange(int line, int col)
         if (thisTrigger.milliseconds < 1) thisTrigger.milliseconds = 1;
 
         tempData->triggers.append(thisTrigger);
-
         break;
+    }
     }
 }
 
@@ -1015,16 +1023,30 @@ void MainWindow::tickGUIUpdate()
         }
 
         //refresh the count for all the frame senders
+        //
+        //NB: setText() fires cellChanged → onSenderCellChanged → processSenderCellChange,
+        //which acquires the FrameSenderObject mutex. Doing that on every GUI tick for every
+        //row floods cellChanged events that race with the user's active edit of a neighbor
+        //cell (Interval/Count) — the editor delegate sees the item mutate while still open
+        //and crashes. Block signals, suppress recursive handlers, and only setText when the
+        //value actually changed.
         FrameSendData *tempData;
         int numRows = ui->tableSimpleSender->rowCount();
+        ui->tableSimpleSender->blockSignals(true);
+        inhibitSenderChanged = true;
         for (int i = 0; i < numRows; i++)
         {
             tempData = frameSender->getSendRecordRef(i);
             if (tempData)
             {
-                ui->tableSimpleSender->item(i, SIMP_COL::SC_COL_COUNT)->setText(QString::number( tempData->count ));
+                QTableWidgetItem *cell = ui->tableSimpleSender->item(i, SIMP_COL::SC_COL_COUNT);
+                if (!cell) continue;
+                QString newText = QString::number(tempData->count);
+                if (cell->text() != newText) cell->setText(newText);
             }
         }
+        inhibitSenderChanged = false;
+        ui->tableSimpleSender->blockSignals(false);
 
         rxFrames = 0;
     //}
@@ -1182,6 +1204,44 @@ void MainWindow::handleContinousLogging()
         ui->actionSave_Continuous_Logfile->setText(tr("Start Continuous Logging"));
         ui->lblContMsg->setText("");
         FrameFileIO::closeContinuousNative();
+    }
+    ui->btnContLog->blockSignals(true);
+    ui->btnContLog->setChecked(continuousLogging);
+    ui->btnContLog->setText(continuousLogging ? tr("Stop Continuous Logging") : tr("Start Continuous Logging"));
+    ui->btnContLog->blockSignals(false);
+}
+
+void MainWindow::handleContinuousLoggingButton()
+{
+    if (!continuousLogging)
+    {
+        QSettings settings;
+        QString dir = settings.value("FileIO/LoadSaveDirectory", QDir::homePath()).toString();
+        QString stamp = QDateTime::currentDateTime().toString("yyyy-MM-dd_HH-mm-ss");
+        QString filename = QDir(dir).filePath(QString("SavvyCAN_log_%1.csv").arg(stamp));
+
+        if (FrameFileIO::openContinuousNativeWithName(filename))
+        {
+            continuousLogging = true;
+            ui->actionSave_Continuous_Logfile->setText(tr("Cease Continuous Logging"));
+            ui->btnContLog->setText(tr("Stop Continuous Logging"));
+            ui->btnContLog->setChecked(true);
+            ui->lblContMsg->setText(QString("Logging to %1").arg(QFileInfo(filename).fileName()));
+        }
+        else
+        {
+            ui->btnContLog->setChecked(false);
+            ui->lblContMsg->setText(tr("Failed to open log file"));
+        }
+    }
+    else
+    {
+        continuousLogging = false;
+        FrameFileIO::closeContinuousNative();
+        ui->actionSave_Continuous_Logfile->setText(tr("Start Continuous Logging"));
+        ui->btnContLog->setText(tr("Start Continuous Logging"));
+        ui->btnContLog->setChecked(false);
+        ui->lblContMsg->setText("");
     }
 }
 

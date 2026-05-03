@@ -39,6 +39,7 @@ public slots:
     void addSendRecord(FrameSendData record);
     void removeSendRecord(int idx);
     FrameSendData *getSendRecordRef(int idx);
+    QMutex *getMutex() { return &mutex; }
 
 signals:
 

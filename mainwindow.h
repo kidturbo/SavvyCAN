@@ -76,6 +76,7 @@ private slots:
     void handleSaveFilters();
     void handleLoadFilters();
     void handleContinousLogging();
+    void handleContinuousLoggingButton();
     void showGraphingWindow();
     void showFrameDataAnalysis();
     void clearFrames();

@@ -2150,6 +2150,26 @@ bool FrameFileIO::loadNativeCSVFile(QString filename, QVector<CANFrame>* frames)
     }
     inFile->close();
     delete inFile;
+
+    // Some captures (e.g. monotonic since-boot timers that haven't yet wrapped past zero)
+    // record negative microsecond timestamps. The playback engine treats timestamps as
+    // unsigned and monotonically increasing — negative values reinterpret as huge unsigned
+    // values that decrease over time, breaking "Use Original Timing". Rebase to start at 0.
+    if (frames->count() > 0)
+    {
+        qint64 firstTs = static_cast<qint64>(frames->at(0).timeStamp().microSeconds());
+        if (firstTs < 0)
+        {
+            for (int i = 0; i < frames->count(); i++)
+            {
+                qint64 ts = static_cast<qint64>((*frames)[i].timeStamp().microSeconds());
+                qint64 rebased = ts - firstTs;
+                if (rebased < 0) rebased = 0;
+                (*frames)[i].setTimeStamp(QCanBusFrame::TimeStamp(0, static_cast<quint64>(rebased)));
+            }
+        }
+    }
+
     return !foundErrors;
 }
 
@@ -2249,6 +2269,18 @@ bool FrameFileIO::openContinuousNative()
         return true;
     }
     return false;
+}
+
+bool FrameFileIO::openContinuousNativeWithName(const QString &filename)
+{
+    continuousFile.setFileName(filename);
+    if (!continuousFile.open(QIODevice::WriteOnly | QIODevice::Text))
+    {
+        return false;
+    }
+    continuousFile.write("Time Stamp,ID,Extended,Dir,Bus,LEN,D1,D2,D3,D4,D5,D6,D7,D8");
+    continuousFile.write("\n");
+    return true;
 }
 
 bool FrameFileIO::closeContinuousNative()
